@@ -323,6 +323,14 @@ export async function fetchRecentIssues(payload, client = api.asUser()) {
   const stuckJql = `${projectFilter}statusCategory = "In Progress" AND updated <= -${stuckDays}d ORDER BY updated ASC`;
   const stuck = await searchJira(client, stuckJql, true);
 
+  // 3. Open work that is risky even if nobody touched it recently:
+  //    overdue, highest priority, labelled blocked, or part of a
+  //    "blocks" dependency. Otherwise a quiet blocker would be missed.
+  const openRiskJql =
+    `${projectFilter}statusCategory != Done AND (duedate < now() OR priority = Highest ` +
+    `OR labels = blocked OR issueLinkType in ("blocks", "is blocked by")) ORDER BY updated ASC`;
+  const openRisk = await searchJira(client, openRiskJql, true);
+
   // A scheduled run passes the time zone it saved; a chat reads the user's.
   const timeZone = payload?.timeZone || (await getUserTimeZone(client));
   const today = localDate(timeZone);
@@ -340,14 +348,22 @@ export async function fetchRecentIssues(payload, client = api.asUser()) {
     s.daysSinceUpdate = Math.floor((Date.now() - new Date(s.updated).getTime()) / DAY_MS);
     assessRisk(s, today, stuckDays);
     // Being untouched for days is itself a risk, and the main one here.
+    // It already says how long, so drop the separate "N days in status" reason.
+    s.riskReasons = s.riskReasons.filter((r) => !/ days in /.test(r));
     s.riskReasons.unshift(`Stuck: no update for ${s.daysSinceUpdate} days`);
     s.riskScore += 2;
     return s;
   });
 
+  const quietRisks = (openRisk.issues || []).map((issue) => {
+    const s = simplifyIssue(issue);
+    assessRisk(s, today, stuckDays);
+    return s;
+  });
+
   // One ranked list: every blocker, risk and stuck issue, most urgent first.
   const seen = new Set();
-  const risks = [...stuckIssues, ...issues]
+  const risks = [...stuckIssues, ...issues, ...quietRisks]
     .filter((i) => i.riskReasons.length && !seen.has(i.key) && seen.add(i.key))
     .sort((a, b) => b.riskScore - a.riskScore)
     .map((i) => ({
