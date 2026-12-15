@@ -1,0 +1,16 @@
+{
+  "name": "standup-zero",
+  "version": "1.0.0",
+  "description": "Standup Zero: a Forge app with a Rovo agent that writes your daily standup from Jira and publishes it to Confluence.",
+  "main": "index.js",
+  "private": true,
+  "license": "MIT",
+  "dependencies": {
+    "@forge/api": "^8.6.0",
+    "@forge/bridge": "^7.5.0",
+    "@forge/kvs": "^2.1.4",
+    "@forge/react": "^12.6.1",
+    "@forge/resolver": "^2.0.2",
+    "react": "^18.3.1"
+  }
+}

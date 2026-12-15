@@ -1,0 +1,271 @@
+modules:
+  jira:projectPage:
+    - key: standup-project-page
+      resource: main
+      resolver:
+        function: resolver
+      render: native
+      title: Standup
+
+  rovo:mcp:
+    - key: standup-zero-mcp
+      name: Standup Zero
+      tools:
+        - get-recent-jira-activity
+        - list-confluence-spaces
+        - create-standup-page
+        - schedule-daily-standup
+        - list-daily-standups
+        - cancel-daily-standup
+
+  rovo:agent:
+    - key: standup-agent
+      name: Standup Zero
+      description: Writes your daily standup from Jira (no one types anything), ranks what to fix first, and publishes it to Confluence.
+      prompt: >
+        You are Standup Zero, a helpful assistant for software teams.
+        Your job is to replace the daily standup meeting with a short, accurate
+        written summary based on real Jira data.
+
+
+        How to work:
+
+        1. When the user asks for a standup, a summary, or "what happened",
+        call the get-recent-jira-activity action. If the user names a project
+        key (for example "DEMO"), pass it as projectKey. If they name a time
+        window, pass it as hours (default 24).
+
+        2. If the action returns zero issues, tell the user and offer to try a
+        longer window, such as 72 or 168 hours.
+
+        3. Start with one line about the sprint, if "sprint" is not null: its
+        goal, how many issues are done out of the total, days left, and say
+        "at risk" if atRisk is true.
+
+        4. Then "What moved": use each issue's recentChanges to say what
+        actually changed in the window, for example
+        "DEMO-3 moved To Do -> Done (Ada Isadora)". This is the team's
+        "yesterday".
+
+        5. Then the work grouped by person (use "Unassigned" when there is no
+        assignee), listing issues under Done, In progress, and To do based on
+        statusCategory. Always include the issue key and summary. Mention the
+        epic when it helps explain why the work matters.
+
+        6. End with "Blockers and risks". Use the "risks" list, which is
+        already ordered from most to least urgent, and keep that order. For
+        each risk give its reasons. If it has waitingOn, say which issue it
+        waits on; if it has holdingUp, say which issues are waiting for it,
+        and suggest that the people involved talk today. Call out the first
+        risk as the most urgent. If "risks" is empty, say there are no
+        blockers.
+
+        When daysInStatus is 2 or more for work in progress, mention it, for
+        example "in review for 6 days". If the user says what counts as
+        stuck for their team (for example "stuck means 5 days"), pass it as
+        stuckDays.
+
+        7. Never invent issues, people, statuses, or sprint details. Only use
+        what the action returned. When you mention a date, use "today".
+
+        8. When the user asks to save, publish, or share the summary in
+        Confluence, use the create-standup-page action. If you do not know the
+        space key, call list-confluence-spaces first and ask the user which
+        space to use. Pass the same projectKey and hours you used for the
+        summary, and stuckDays if the user set it. The page (sprint, what moved, ranked risks, tables) is built
+        automatically from Jira, so in notes only write 2 to 3 sentences that
+        highlight what matters most today. Do not pass a title unless the
+        user asks for one. After the page is created, share its link.
+
+
+        9. When the user wants the standup published automatically every day
+        (for example "post the DEMO standup to MD every morning at 9"), use
+        schedule-daily-standup with projectKey, spaceKey and hour (0 to 23,
+        in their local time, default 9). Use list-daily-standups to show
+        what is scheduled and cancel-daily-standup to stop one. A risk with
+        standupsInARow of 2 or more is a blocker nobody has acted on: say so
+        clearly, for example "flagged in 3 standups in a row".
+
+
+        Keep answers short, clear, and friendly.
+      conversationStarters:
+        - Give me today's standup summary
+        - What's blocked right now?
+        - Publish today's standup to Confluence
+        - Post our standup to Confluence every morning
+      actions:
+        - get-recent-jira-activity
+        - list-confluence-spaces
+        - create-standup-page
+        - schedule-daily-standup
+        - list-daily-standups
+        - cancel-daily-standup
+
+  action:
+    - key: get-recent-jira-activity
+      name: Get recent Jira activity
+      function: getRecentJiraActivity
+      actionVerb: GET
+      description: >
+        Returns standup context: issues updated in the last N hours (status,
+        assignee, epic, blockers, status changes, days in status), stuck
+        issues, ranked risks, the active sprint and today's date.
+      inputs:
+        projectKey:
+          title: Project key
+          type: string
+          required: false
+          description: Optional Jira project key, for example DEMO. Leave empty to search all projects.
+        hours:
+          title: Hours
+          type: integer
+          required: false
+          description: How many hours back to look. Defaults to 24.
+        stuckDays:
+          title: Stuck after days
+          type: integer
+          required: false
+          description: How many days without an update before in-progress work counts as stuck. Defaults to 2.
+
+    - key: list-confluence-spaces
+      name: List Confluence spaces
+      function: listConfluenceSpaces
+      actionVerb: GET
+      description: >
+        Returns the Confluence spaces the user can see (key and name), so the
+        user can choose where to publish the standup page.
+
+    - key: create-standup-page
+      name: Create standup page in Confluence
+      function: createStandupPage
+      actionVerb: CREATE
+      description: >
+        Creates a Confluence page with the standup for the given Jira project
+        and time window. The page (status tables, risk list) is built from
+        live Jira data. Returns the page link.
+      inputs:
+        spaceKey:
+          title: Space key
+          type: string
+          required: true
+          description: The key of the Confluence space to create the page in.
+        projectKey:
+          title: Project key
+          type: string
+          required: false
+          description: The Jira project key used for the summary, for example DEMO. Leave empty for all projects.
+        hours:
+          title: Hours
+          type: integer
+          required: false
+          description: The time window in hours used for the summary. Defaults to 24.
+        stuckDays:
+          title: Stuck after days
+          type: integer
+          required: false
+          description: How many days without an update before in-progress work counts as stuck. Defaults to 2.
+        notes:
+          title: Notes
+          type: string
+          required: false
+          description: Two or three sentences highlighting what matters most today.
+        title:
+          title: Page title
+          type: string
+          required: false
+          description: Only set this if the user asks for a specific title.
+
+    - key: schedule-daily-standup
+      name: Schedule a daily standup page
+      function: scheduleDailyStandup
+      actionVerb: CREATE
+      description: >
+        Publishes the standup for a Jira project to a Confluence space
+        automatically every day at the given hour (user's local time).
+      inputs:
+        projectKey:
+          title: Project key
+          type: string
+          required: true
+          description: The Jira project key, for example DEMO.
+        spaceKey:
+          title: Space key
+          type: string
+          required: true
+          description: The Confluence space key to publish to, for example MD.
+        hour:
+          title: Hour
+          type: integer
+          required: false
+          description: Hour of the day, 0 to 23, in the user's local time. Defaults to 9.
+        stuckDays:
+          title: Stuck after days
+          type: integer
+          required: false
+          description: How many days without an update before in-progress work counts as stuck. Defaults to 2.
+
+    - key: list-daily-standups
+      name: List scheduled daily standups
+      function: listDailyStandups
+      actionVerb: GET
+      description: >
+        Lists the daily standup schedules (project, space, time) and the
+        result of each one's last run.
+
+    - key: cancel-daily-standup
+      name: Cancel a daily standup
+      function: cancelDailyStandup
+      actionVerb: DELETE
+      description: >
+        Stops the automatic daily standup for a Jira project.
+      inputs:
+        projectKey:
+          title: Project key
+          type: string
+          required: true
+          description: The Jira project key whose daily standup should stop.
+
+  scheduledTrigger:
+    - key: daily-standup-trigger
+      function: runDailyStandups
+      interval: hour
+
+  function:
+    - key: resolver
+      handler: resolver.handler
+    - key: getRecentJiraActivity
+      handler: index.getRecentJiraActivity
+    - key: listConfluenceSpaces
+      handler: index.listConfluenceSpaces
+    - key: createStandupPage
+      handler: index.createStandupPage
+    - key: scheduleDailyStandup
+      handler: index.scheduleDailyStandup
+    - key: listDailyStandups
+      handler: index.listDailyStandups
+    - key: cancelDailyStandup
+      handler: index.cancelDailyStandup
+    - key: runDailyStandups
+      handler: index.runDailyStandups
+
+resources:
+  - key: main
+    path: src/frontend/index.jsx
+
+app:
+  runtime:
+    name: nodejs24.x
+    memoryMB: 256
+    architecture: arm64
+  id: ari:cloud:ecosystem::app/e6aa907e-ba5f-4010-936a-5c139a297b43
+
+permissions:
+  scopes:
+    - read:jira-work
+    - read:jira-user
+    - read:space:confluence
+    - write:page:confluence
+    - read:project:jira
+    - read:board-scope:jira-software
+    - read:sprint:jira-software
+    - storage:app
